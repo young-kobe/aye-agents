@@ -10,6 +10,27 @@ Guardrails, skills, and helpers for an agentic development workflow. One setup w
 - **Runs the orchestrator workflow.** Skills cover delegation to implementer, reviewer, and surveyor subagents, decision briefs, checkpoint and resume across harnesses, status, merges, and deploys.
 - **Keeps context cache-friendly.** Stable rules stay short and always loaded. Procedures load on demand. Volatile state lives in a checkpoint file. See `skills/aye-context/SKILL.md`.
 
+## Measured results
+
+One real project: a .NET web app built with agents, with Claude Code sessions from November to December 2026. The numbers come from the harness transcripts (token use for each model call) and from the files that load at session start.
+
+| Measure | Before aye | With aye |
+|---|---|---|
+| Text loaded at session start: rules, memory index, notes the index said to read first, resume note | 110 KB (about 27k tokens) | 10 KB (about 2.6k tokens), **91% less** |
+| Tokens in context at the first model call | 45k to 56k (4 sessions) | 43k (1 session) |
+| Tokens in context after 5 model calls | 56k to 74k | 46k |
+| Largest session | 955k tokens, 18 compactions | checkpoint reminder at 200k tokens |
+| Subagent briefs that repeated the machine rules | about 100 | 0 (the rules live in the agent definitions) |
+
+Limits of these numbers:
+
+- Only one session ran with aye at the time of writing. The start-of-session file sizes are exact. The token figures after the change come from a small sample.
+- About 40k tokens at the first call is harness overhead (system prompt and tools). aye does not change it.
+- The 200k row is the configured threshold, not a measured result.
+- Your gain depends on how much your setup repeated before.
+
+To measure your own sessions, run `aye context report`.
+
 ## Layers
 
 | Layer | Where | Holds |
