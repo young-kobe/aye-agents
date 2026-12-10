@@ -10,6 +10,27 @@ Guardrails, skills, and helpers for an agentic development workflow. One setup w
 - **Runs the orchestrator workflow.** Skills cover delegation to implementer, reviewer, and surveyor subagents, decision briefs, checkpoint and resume across harnesses, status, merges, and deploys.
 - **Keeps context cache-friendly.** Stable rules stay short and always loaded. Procedures load on demand. Volatile state lives in a checkpoint file. See `skills/aye-context/SKILL.md`.
 
+## Measured results
+
+One real project: a .NET web app built with agents, with Claude Code sessions from November to December 2026. The numbers come from the harness transcripts (token use for each model call) and from the files that load at session start.
+
+| Measure | Before aye | With aye |
+|---|---|---|
+| Text loaded at session start: rules, memory index, notes the index said to read first, resume note | 110 KB (about 27k tokens) | 10 KB (about 2.6k tokens), **91% less** |
+| Tokens in context at the first model call | 45k to 56k (4 sessions) | 43k (1 session) |
+| Tokens in context after 5 model calls | 56k to 74k | 46k |
+| Largest session | 955k tokens, 18 compactions | checkpoint reminder at 200k tokens |
+| Subagent briefs that repeated the machine rules | about 100 | 0 (the rules live in the agent definitions) |
+
+Limits of these numbers:
+
+- Only one session ran with aye at the time of writing. The start-of-session file sizes are exact. The token figures after the change come from a small sample.
+- About 40k tokens at the first call is harness overhead (system prompt and tools). aye does not change it.
+- The 200k row is the configured threshold, not a measured result.
+- Your gain depends on how much your setup repeated before.
+
+To measure your own sessions, run `aye context report`.
+
 ## Layers
 
 | Layer | Where | Holds |
@@ -54,6 +75,7 @@ After install, open `/hooks` once in Codex and trust the aye hooks.
 | `aye grant list`, `revoke`, `check` | inspect or end grants |
 | `aye pr gate <n>`, `aye pr merge <n>` | merge readiness at the exact head, then a gated merge |
 | `aye checkpoint` | print this project's checkpoint path |
+| `aye context [report]` | context use of this project's latest session, or a report of all measured sessions |
 | `aye lint [file]` | check text against the text policies |
 | `aye check-public` | scan tracked files for private data |
 | `aye install` | install or update the harness files |
@@ -76,6 +98,17 @@ Turn policies on in the overlay `policies` list. Each policy adds a short always
 Stack packs add resource rules for heavy toolchains. The `dotnet` pack sends heavy `dotnet` commands through `aye run`, adds serial build flags, and requires one focused test class filter.
 
 Projects can add guards: a regex on the command line and the grant that it needs. For example, a production deploy command can need the `deploy` grant.
+
+## Context automation
+
+The hooks measure context use from the harness transcript on each prompt and at each turn end.
+
+- At the threshold (the lower of `checkpoint_at_tokens` and `checkpoint_at_percent` of the window), the agent gets one reminder to save a checkpoint.
+- If a turn ends past the threshold with no checkpoint saved since, the Stop hook blocks it once, so the agent saves one.
+- After `/clear`, the session-start hook loads a recent checkpoint into the new context. After a compaction, it loads the checkpoint only if this session saved it after it passed the threshold. This is verified in Claude Code. Codex may not report `/clear` or a compaction to its session-start hook, so this part is not verified there.
+- `aye context report` compares sessions: the tokens at the first call, the peak, and whether the threshold was passed.
+
+Codex transcripts record the exact window. For Claude Code, map model ids to window sizes in the overlay: `"context": {"windows": {"claude-opus-5-5": 1000000}}`.
 
 ## Hooks by harness
 

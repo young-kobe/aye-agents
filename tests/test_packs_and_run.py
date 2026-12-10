@@ -1,3 +1,4 @@
+import fcntl
 import os
 import time
 import unittest
@@ -56,7 +57,11 @@ class BoundedRunnerTests(unittest.TestCase):
         self.assertEqual(run.EXIT_KILLED, code)
         self.assertLess(time.monotonic() - started, 15)
 
-    def test_records_the_lock_holder_for_other_agents(self):
+    def test_shows_the_holder_only_while_the_lock_is_held_so_status_is_not_stale(self):
+        lock = load()["machine"]["lock"]
         with mock.patch.object(run, "mem_available_mib", return_value=4000):
             run.run(["true"], load(), None)
-        self.assertIn(f"pid {os.getpid()}", run.lock_holder(load()["machine"]["lock"]))
+        self.assertEqual("", run.lock_holder(lock))
+        with open(lock, "a+", encoding="utf-8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            self.assertIn(f"pid {os.getpid()}", run.lock_holder(lock))

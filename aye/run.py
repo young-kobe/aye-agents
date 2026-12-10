@@ -31,9 +31,18 @@ def mem_available_mib():
 
 
 def lock_holder(path):
+    """Describe the process that holds the lock, or return "" when the lock is free.
+
+    The lock file keeps the last holder's note after it exits, so test the lock itself.
+    """
     try:
         with open(path, encoding="utf-8") as handle:
-            return handle.read().strip()
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return handle.read().strip() or "holder unknown"
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            return ""
     except OSError:
         return ""
 
@@ -46,7 +55,7 @@ def run(argv, config, project, allow_full=False):
             print(f"aye run: {error}", file=sys.stderr)
         return 2
     with open(machine["lock"], "a+", encoding="utf-8") as lock:
-        _acquire(lock, machine["lock"])
+        _acquire(lock)
         available = mem_available_mib()
         if available is not None and available < machine["min_available_mib"]:
             print(f"aye run: only {available} MiB is free. The floor is {machine['min_available_mib']} MiB. "
@@ -59,12 +68,17 @@ def run(argv, config, project, allow_full=False):
         return _supervise(argv, {**os.environ, **env_extra}, machine["kill_below_mib"])
 
 
-def _acquire(lock, path):
+def _acquire(lock):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        print(f"aye run: waiting for the machine lock ({lock_holder(path) or 'holder unknown'})", file=sys.stderr)
+        print(f"aye run: waiting for the machine lock ({_note(lock)})", file=sys.stderr)
         fcntl.flock(lock, fcntl.LOCK_EX)
+
+
+def _note(lock):
+    lock.seek(0)
+    return lock.read().strip() or "holder unknown"
 
 
 def _supervise(argv, env, kill_below_mib):

@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from aye import checkpoint, gitcheck, grants, hook, install, pr, publiccheck, run, status, textlint, worktree
+from aye import checkpoint, context, gitcheck, grants, hook, install, pr, publiccheck, run, status, textlint, worktree
 from aye.config import load, project_for
 from aye.gitrepo import CommandError
 
@@ -95,9 +95,26 @@ def cmd_checkpoint(_args):
     print(checkpoint.path_for(project["name"]))
 
 
+def cmd_context(args):
+    config, project = _context()
+    if args.action == "report":
+        print(f"{'started':16} {'harness':7} {'project':14} {'call 1':>8} {'peak':>8} {'window':>8} crossed")
+        for started, harness, name, first, peak, window, crossed in context.report():
+            print(f"{started:16} {harness:7} {name:14} {first or '-':>8} {peak:>8} {window or '-':>8} {'yes' if crossed else 'no'}")
+        return 0
+    state = context.latest_for(project["name"] if project else None)
+    if not state:
+        raise CommandError("No measured session for this project yet. The hooks record one on each prompt.")
+    limit = context.threshold(state["window"], config)
+    print(f"{state['tokens']:,} tokens of {state['window']:,} ({state['tokens'] * 100 // state['window']}%). "
+          f"Checkpoint threshold: {limit:,}. Session {state['session'][:8]} ({state['harness']}).")
+    return 0
+
+
 def cmd_hook(args):
     raw = sys.stdin.read()
-    return hook.pre_tool(raw) if args.event == "pre-tool" else hook.session_start(raw)
+    handlers = {"pre-tool": hook.pre_tool, "session-start": hook.session_start, "prompt": hook.prompt, "stop": hook.stop}
+    return handlers[args.event](raw)
 
 
 def cmd_githook(args):
@@ -156,8 +173,12 @@ def _parser():
     sub.add_parser("check-public", help="scan tracked files for private data").set_defaults(handler=cmd_check_public)
     sub.add_parser("checkpoint", help="print this project's resume checkpoint path").set_defaults(handler=cmd_checkpoint)
 
+    p = sub.add_parser("context", help="context window use for this project's latest session, or a report")
+    p.add_argument("action", nargs="?", choices=["report"])
+    p.set_defaults(handler=cmd_context)
+
     p = sub.add_parser("hook", help="agent harness hook entry point")
-    p.add_argument("event", choices=["pre-tool", "session-start"])
+    p.add_argument("event", choices=["pre-tool", "session-start", "prompt", "stop"])
     p.set_defaults(handler=cmd_hook)
 
     p = sub.add_parser("githook", help="git hook entry point")
