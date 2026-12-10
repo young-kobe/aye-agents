@@ -1,6 +1,6 @@
 ---
 name: aye-checkpoint
-description: Save or resume exact work state across sessions and harnesses (Claude Code, Codex, Antigravity). Use when the owner says "checkpoint", "update memory so I can compact", "save our place", "resume", or "start here", and at each phase boundary or when about half the context is used.
+description: Save or resume exact work state across sessions and harnesses (Claude Code, Codex, Antigravity). Use when the owner says "checkpoint", "update memory so I can compact", "save our place", "resume", or "start here", at each phase boundary, and when the context hook says the threshold is passed.
 ---
 
 # Checkpoint and resume
@@ -41,6 +41,8 @@ Overwrite the file. Keep only the current state, in under 150 lines. Git, PRs, a
 Before you save: stop background work at a clean boundary, or record exactly how to resume it. Then tell the owner the file is ready.
 
 ## Resume
+
+After `/clear` or a compaction, the session-start hook loads a checkpoint that is less than a day old into the new context. Then skip step 1.
 
 1. Read the checkpoint. Do not read old transcripts or archived memory.
 2. Check the real state: `aye status`, the PR heads, the CI runs. Trust real state over the file.

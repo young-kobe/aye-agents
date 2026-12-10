@@ -14,7 +14,7 @@ import sys
 import traceback
 from datetime import datetime, timezone
 
-from aye import checkpoint, grants, run
+from aye import checkpoint, context, grants, run
 from aye.config import STATE_DIR, load, project_for
 from aye.grants import GRANTS_FILE
 from aye.policy import check_command
@@ -40,12 +40,104 @@ def session_start(raw):
     try:
         event = json.loads(raw) if raw.strip() else {}
         config = load()
-        context = _session_context(config, event.get("cwd") or os.getcwd())
+        text = _session_context(config, event.get("cwd") or os.getcwd()) + _auto_resume(event, config)
     except Exception:  # noqa: BLE001 - see pre_tool
         _log_error()
         return 0
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}}))
+    _emit_context("SessionStart", text)
     return 0
+
+
+def prompt(raw):
+    """UserPromptSubmit: remind the agent once when context passes the checkpoint threshold."""
+    try:
+        state, limit, project = _measure(json.loads(raw))
+        if not state or not limit or state["reminded"]:
+            return 0
+        state["reminded"] = True
+        context.save(state)
+    except Exception:  # noqa: BLE001 - see pre_tool
+        _log_error()
+        return 0
+    _emit_context("UserPromptSubmit", _reminder(state, limit, project))
+    return 0
+
+
+def stop(raw):
+    """Stop: block the end of a turn once if context passed the threshold and no checkpoint was saved since."""
+    try:
+        event = json.loads(raw)
+        state, limit, project = _measure(event)
+        if event.get("stop_hook_active") or not state or not limit or state["stop_blocked"] or not project:
+            return 0
+        if _checkpoint_saved_since(project, state["crossed_at"]):
+            return 0
+        state["stop_blocked"] = True
+        context.save(state)
+    except Exception:  # noqa: BLE001 - see pre_tool
+        _log_error()
+        return 0
+    print(json.dumps({"decision": "block", "reason": (
+        "Context passed the checkpoint threshold and no checkpoint was saved since then. "
+        "Save the checkpoint now with the aye-checkpoint skill, tell the owner to continue in a fresh session, then stop.")}))
+    return 0
+
+
+def _measure(event):
+    """Record usage for the session. Return (state, threshold if crossed else None, project)."""
+    config = load()
+    project = project_for(config, event.get("cwd") or os.getcwd())
+    transcript = event.get("transcript_path")
+    if not transcript or not os.path.exists(transcript):
+        return None, None, project
+    usage = context.measure(transcript, config)
+    harness = "codex" if "/.codex/" in transcript else "claude"
+    state = context.record(event.get("session_id", "unknown"), transcript, harness,
+                           project["name"] if project else None, usage)
+    if not usage:
+        return state, None, project
+    limit = context.threshold(usage["window"], config)
+    if usage["tokens"] < limit:
+        return state, None, project
+    if not state["crossed_at"]:
+        state["crossed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        context.save(state)
+    return state, limit, project
+
+
+def _reminder(state, limit, project):
+    percent = state["tokens"] * 100 // state["window"]
+    where = "with the aye-checkpoint skill" if project else "in a short handoff note for the owner"
+    return (f"Context is at {state['tokens'] // 1000}k tokens ({percent}% of {state['window'] // 1000}k). "
+            f"The checkpoint threshold is {limit // 1000}k. Finish the current step, save a checkpoint {where}, "
+            "and tell the owner to continue in a fresh session. After /clear the checkpoint loads by itself.")
+
+
+def _checkpoint_saved_since(project, moment):
+    path = checkpoint.path_for(project["name"])
+    if not path.exists() or not moment:
+        return False
+    return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) >= datetime.fromisoformat(moment)
+
+
+def _auto_resume(event, config):
+    """After /clear or a compaction, put the recent checkpoint into the new context."""
+    source = event.get("source")
+    project = project_for(config, event.get("cwd") or os.getcwd())
+    if source not in ("clear", "compact") or not project:
+        return ""
+    path = checkpoint.path_for(project["name"])
+    if not path.exists():
+        return ""
+    age_hours = (datetime.now(timezone.utc).timestamp() - path.stat().st_mtime) / 3600
+    if age_hours > config["context"]["resume_max_age_hours"]:
+        return f" A checkpoint exists but is {int(age_hours)} hours old, so it was not loaded. Read it only if the owner asks."
+    return (f"\n\nCheckpoint loaded automatically after {source} (written {checkpoint.age(path)} ago). "
+            f"Check the real state before you act on it.\n\n{path.read_text(encoding='utf-8')}")
+
+
+def _emit_context(event_name, text):
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": text}}))
 
 
 def _normalize(event):

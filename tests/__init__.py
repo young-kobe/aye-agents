@@ -17,6 +17,7 @@ with open(os.path.join(OVERLAY, "config.json"), "w", encoding="utf-8") as handle
         "machine": {"lock": os.path.join(SANDBOX, "heavy.lock"), "min_available_mib": 1000,
                     "kill_below_mib": 300, "cpu": 4},
         "public_guard": {"forbid": ["secrethost"]},
+        "context": {"windows": {"claude-opus-5-5": 1000000}},
         "projects": [{"name": "proj", "path": PROJECT_DIR, "packs": ["dotnet"],
                       "heavy_test_filters": ["Publish"],
                       "guards": [{"pattern": r"\bops\s+deploy\b", "grant": "deploy",

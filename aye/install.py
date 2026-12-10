@@ -99,6 +99,8 @@ class Installer:
             hooks = {event: [e for e in entries if not _is_ours(e)] for event, entries in data.get("hooks", {}).items()}
             hooks.setdefault("PreToolUse", []).append({"matcher": harness["matcher"], "hooks": [command("pre-tool")]})
             hooks.setdefault("SessionStart", []).append({"hooks": [command("session-start")]})
+            hooks.setdefault("UserPromptSubmit", []).append({"hooks": [command("prompt")]})
+            hooks.setdefault("Stop", []).append({"hooks": [command("stop")]})
             wanted = {**data, "hooks": hooks}
         if wanted == data:
             return

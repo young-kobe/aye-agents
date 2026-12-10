@@ -56,6 +56,7 @@ After install, open `/hooks` once in Codex and trust the aye hooks.
 | `aye grant list`, `revoke`, `check` | inspect or end grants |
 | `aye pr gate <n>`, `aye pr merge <n>` | merge readiness at the exact head, then a gated merge |
 | `aye checkpoint` | print this project's checkpoint path |
+| `aye context [report]` | context use of this project's latest session, or a report of all measured sessions |
 | `aye lint [file]` | check text against the text policies |
 | `aye check-public` | scan tracked files for private data |
 | `aye install` | install or update the harness files |
@@ -78,6 +79,17 @@ Turn policies on in the overlay `policies` list. Each policy adds a short always
 Stack packs add resource rules for heavy toolchains. The `dotnet` pack sends heavy `dotnet` commands through `aye run`, adds serial build flags, and requires one focused test class filter.
 
 Projects can add guards: a regex on the command line and the grant that it needs. For example, a production deploy command can need the `deploy` grant.
+
+## Context automation
+
+The hooks measure context use from the harness transcript on each prompt and at each turn end.
+
+- At the threshold (the lower of `checkpoint_at_tokens` and `checkpoint_at_percent` of the window), the agent gets one reminder to save a checkpoint.
+- If a turn ends past the threshold with no checkpoint saved since, the Stop hook blocks it once, so the agent saves one.
+- After `/clear` or a compaction, the session-start hook loads a recent checkpoint into the new context.
+- `aye context report` compares sessions: the tokens at the first call, the peak, and whether the threshold was passed.
+
+Codex transcripts record the exact window. For Claude Code, map model ids to window sizes in the overlay: `"context": {"windows": {"claude-opus-5-5": 1000000}}`.
 
 ## Hooks by harness
 
