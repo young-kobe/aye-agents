@@ -1,0 +1,25 @@
+{
+  "profile": "low-ram-wsl",
+  "policies": ["working-rules", "git-safety", "no-attribution", "plain-text", "commit-style", "identity",
+               "bounded-resources", "delegation", "context-discipline"],
+  "agents": {
+    "implementer": {"claude": {"model": "sonnet"}, "codex": {"model_reasoning_effort": "medium"}},
+    "reviewer": {"claude": {"model": "opus"}, "codex": {"model_reasoning_effort": "high"}},
+    "surveyor": {"claude": {"model": "sonnet"}, "codex": {"model_reasoning_effort": "medium"}}
+  },
+  "public_guard": {"forbid": ["my-prod-host"]},
+  "projects": [
+    {
+      "name": "my-app",
+      "path": "~/my-app",
+      "packs": ["dotnet"],
+      "worktree_dir": ".claude/worktrees",
+      "heavy_test_filters": ["Publish"],
+      "notes": "~/aye-agents-private/projects/my-app.md",
+      "guards": [
+        {"pattern": "\\bops\\s+(deploy|db\\s+migrate)\\b", "grant": "deploy", "reason": "This changes production."}
+      ]
+    },
+    {"name": "aye-agents", "path": "~/aye-agents", "public": true}
+  ]
+}
