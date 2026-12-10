@@ -2,8 +2,6 @@
 
 Guardrails, skills, and helpers for an agentic development workflow. One setup works in Claude Code, OpenAI Codex CLI, and Google Antigravity CLI.
 
-"Aye, aye" means "I understand and I will comply". The agents get a clear order, act inside clear limits, and report back.
-
 ## What it does
 
 - **Enforces git and GitHub rules** with git hooks and agent tool hooks: no rebase, no force push or default-branch push without an owner grant, no AI attribution lines, no em dashes or emoji in authored text, one git identity, and gated merges.
