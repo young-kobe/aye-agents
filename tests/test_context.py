@@ -103,9 +103,8 @@ class AutoResumeTests(unittest.TestCase):
     def start(self, source):
         return run_hook(hook.session_start, {"cwd": PROJECT_DIR, "source": source})["hookSpecificOutput"]["additionalContext"]
 
-    def test_checkpoint_loads_after_clear_and_compaction(self):
-        for source in ("clear", "compact"):
-            self.assertIn("Next: ship it", self.start(source))
+    def test_checkpoint_loads_after_clear_because_the_owner_chose_a_fresh_start(self):
+        self.assertIn("Next: ship it", self.start("clear"))
 
     def test_checkpoint_does_not_load_on_a_normal_start(self):
         self.assertNotIn("Next: ship it", self.start("startup"))
@@ -116,3 +115,53 @@ class AutoResumeTests(unittest.TestCase):
         text = self.start("clear")
         self.assertNotIn("Next: ship it", text)
         self.assertIn("hours old", text)
+
+
+class ReviewRoundOneTests(unittest.TestCase):
+    """Guards from the first review: a bad state file, an early checkpoint, and another session's checkpoint."""
+
+    def setUp(self):
+        self.session = f"r{time.time_ns()}"
+        self.checkpoint = checkpoint.path_for("proj")
+        if self.checkpoint.exists():
+            self.checkpoint.unlink()
+
+    def event(self, tokens, **extra):
+        return {"session_id": self.session, "cwd": PROJECT_DIR,
+                "transcript_path": transcript(claude_line(tokens)), **extra}
+
+    def write_checkpoint(self, mtime=None):
+        self.checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        self.checkpoint.write_text("# proj checkpoint\\nNext: ship it\\n")
+        if mtime:
+            os.utime(self.checkpoint, (mtime, mtime))
+
+    def test_a_half_written_state_file_does_not_turn_off_the_reminder(self):
+        context.SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+        (context.SESSIONS_DIR / f"{self.session}.json").write_text('{"session": ')
+        self.assertIsNotNone(run_hook(hook.prompt, self.event(210000)))
+
+    def test_report_skips_unreadable_state_files(self):
+        context.SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+        (context.SESSIONS_DIR / "broken.json").write_text("")
+        run_hook(hook.prompt, self.event(1000))
+        self.assertTrue(context.report())
+
+    def test_a_checkpoint_saved_before_the_crossing_does_not_satisfy_the_stop_guard(self):
+        self.write_checkpoint(mtime=time.time() - 600)
+        self.assertEqual("block", run_hook(hook.stop, self.event(210000))["decision"])
+
+    def start(self, source):
+        return run_hook(hook.session_start, {"cwd": PROJECT_DIR, "source": source,
+                                             "session_id": self.session})["hookSpecificOutput"]["additionalContext"]
+
+    def test_compaction_does_not_load_another_sessions_checkpoint(self):
+        self.write_checkpoint()
+        text = self.start("compact")
+        self.assertNotIn("Next: ship it", text)
+        self.assertIn("may belong to another session", text)
+
+    def test_compaction_loads_the_checkpoint_this_session_saved_after_crossing(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.write_checkpoint(mtime=time.time() + 1)
+        self.assertIn("Next: ship it", self.start("compact"))

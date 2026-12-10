@@ -40,10 +40,14 @@ def session_start(raw):
     try:
         event = json.loads(raw) if raw.strip() else {}
         config = load()
-        text = _session_context(config, event.get("cwd") or os.getcwd()) + _auto_resume(event, config)
+        text = _session_context(config, event.get("cwd") or os.getcwd())
     except Exception:  # noqa: BLE001 - see pre_tool
         _log_error()
         return 0
+    try:
+        text += _auto_resume(event, config)
+    except Exception:  # noqa: BLE001 - the base context still goes out
+        _log_error()
     _emit_context("SessionStart", text)
     return 0
 
@@ -129,6 +133,11 @@ def _auto_resume(event, config):
     path = checkpoint.path_for(project["name"])
     if not path.exists():
         return ""
+    if source == "compact":
+        state = context.load_state(event.get("session_id", ""))
+        if not state or not _checkpoint_saved_since(project, state.get("crossed_at")):
+            return (f" This session saved no checkpoint before the compaction. The project checkpoint at {path} "
+                    "may belong to another session, so it was not loaded.")
     age_hours = (datetime.now(timezone.utc).timestamp() - path.stat().st_mtime) / 3600
     if age_hours > config["context"]["resume_max_age_hours"]:
         return f" A checkpoint exists but is {int(age_hours)} hours old, so it was not loaded. Read it only if the owner asks."

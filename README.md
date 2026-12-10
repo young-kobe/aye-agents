@@ -105,7 +105,7 @@ The hooks measure context use from the harness transcript on each prompt and at 
 
 - At the threshold (the lower of `checkpoint_at_tokens` and `checkpoint_at_percent` of the window), the agent gets one reminder to save a checkpoint.
 - If a turn ends past the threshold with no checkpoint saved since, the Stop hook blocks it once, so the agent saves one.
-- After `/clear` or a compaction, the session-start hook loads a recent checkpoint into the new context.
+- After `/clear`, the session-start hook loads a recent checkpoint into the new context. After a compaction, it loads the checkpoint only if this session saved it after it passed the threshold. This is verified in Claude Code. Codex may not report `/clear` or a compaction to its session-start hook, so this part is not verified there.
 - `aye context report` compares sessions: the tokens at the first call, the peak, and whether the threshold was passed.
 
 Codex transcripts record the exact window. For Claude Code, map model ids to window sizes in the overlay: `"context": {"windows": {"claude-opus-5-5": 1000000}}`.

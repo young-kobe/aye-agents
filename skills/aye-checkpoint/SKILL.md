@@ -42,7 +42,7 @@ Before you save: stop background work at a clean boundary, or record exactly how
 
 ## Resume
 
-After `/clear` or a compaction, the session-start hook loads a checkpoint that is less than a day old into the new context. Then skip step 1.
+In Claude Code, after `/clear`, the session-start hook loads a checkpoint that is less than a day old. After a compaction, it loads the checkpoint only if this session saved it. When the checkpoint is already in the context, skip step 1.
 
 1. Read the checkpoint. Do not read old transcripts or archived memory.
 2. Check the real state: `aye status`, the PR heads, the CI runs. Trust real state over the file.

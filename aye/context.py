@@ -51,32 +51,49 @@ def threshold(window, config):
 
 def record(session_id, transcript, harness, project_name, usage):
     """Update the session's state file and return it."""
-    SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
-    path = SESSIONS_DIR / f"{session_id}.json"
-    state = json.loads(path.read_text()) if path.exists() else {
+    state = load_state(session_id) or {
         "session": session_id, "transcript": transcript, "harness": harness, "project": project_name,
         "started": _now(), "peak": 0, "crossed_at": None, "reminded": False, "stop_blocked": False}
     if usage:
         state.update(tokens=usage["tokens"], window=usage["window"], model=usage["model"],
                      peak=max(state["peak"], usage["tokens"]), updated=_now())
-    path.write_text(json.dumps(state))
+    save(state)
     return state
 
 
+def load_state(session_id):
+    """Return the session's state, or None if it is missing or unreadable."""
+    return _read(SESSIONS_DIR / f"{session_id}.json")
+
+
 def save(state):
-    (SESSIONS_DIR / f"{state['session']}.json").write_text(json.dumps(state))
+    """Write the state in one step, so a killed hook never leaves a half-written file."""
+    SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = SESSIONS_DIR / f".{state['session']}.{os.getpid()}.tmp"
+    temporary.write_text(json.dumps(state))
+    os.replace(temporary, SESSIONS_DIR / f"{state['session']}.json")
+
+
+def _all_states():
+    states = (_read(p) for p in SESSIONS_DIR.glob("*.json")) if SESSIONS_DIR.exists() else ()
+    return [s for s in states if s]
+
+
+def _read(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def latest_for(project_name):
-    states = [json.loads(p.read_text()) for p in SESSIONS_DIR.glob("*.json")] if SESSIONS_DIR.exists() else []
-    states = [s for s in states if s["project"] == project_name and "tokens" in s]
+    states = [s for s in _all_states() if s.get("project") == project_name and "tokens" in s]
     return max(states, key=lambda s: s.get("updated", ""), default=None)
 
 
 def report():
     rows = []
-    for path in sorted(SESSIONS_DIR.glob("*.json")) if SESSIONS_DIR.exists() else []:
-        state = json.loads(path.read_text())
+    for state in _all_states():
         first = first_call_tokens(state["transcript"]) if os.path.exists(state["transcript"]) else None
         rows.append((state["started"][:16], state["harness"], state["project"] or "-", first,
                      state.get("peak", 0), state.get("window"), bool(state.get("crossed_at"))))
