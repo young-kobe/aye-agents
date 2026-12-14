@@ -58,6 +58,21 @@ class GitHookTests(unittest.TestCase):
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "Add y")
         self.assertNotEqual(0, git(self.repo, "push", "-f", "origin", "main:feature-x", check=False).returncode)
 
+    def test_merging_the_default_branch_does_not_scan_its_commits_but_still_scans_ours(self):
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "Add x")
+        git(self.repo, "push", "-q", "origin", "main:feature-x")
+        git(self.repo, "branch", "-q", "feature-x")
+        # The hosting service makes merge commits on main with its own identity.
+        git(self.repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=GitHub", "-c", "user.email=noreply@github.com",
+            "commit", "-q", "--allow-empty", "-m", "Merge pull request #1")
+        git(self.repo, "-c", "core.hooksPath=/dev/null", "push", "-q", "origin", "main")
+        git(self.repo, "switch", "-q", "feature-x")
+        git(self.repo, "merge", "-q", "--no-edit", "--no-ff", "main")
+        self.assertEqual(0, git(self.repo, "push", "-q", "origin", "feature-x", check=False).returncode)
+        git(self.repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Claude", "-c", "user.email=claude@example.com", "commit", "-q", "--allow-empty",
+            "-m", "Add y")
+        self.assertNotEqual(0, git(self.repo, "push", "origin", "feature-x", check=False).returncode)
+
     def test_push_scans_commits_made_without_hooks(self):
         git(self.repo, "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty",
             "-m", "Add x — fast")

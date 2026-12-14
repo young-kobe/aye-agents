@@ -88,7 +88,8 @@ def _is_force(remote_sha, local_sha):
 
 
 def _scan_commits(local_sha, remote_sha, config):
-    exclude = [f"^{remote_sha}"] if remote_sha != ZERO else ["--not", "--remotes"]
+    # Commits that a remote already holds, such as the merge commits of the default branch, are not this push's commits.
+    exclude = ([f"^{remote_sha}"] if remote_sha != ZERO else []) + ["--not", "--remotes"]
     log = git("log", "--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B%x1e", local_sha, *exclude)
     name, email = expected_identity()
     errors = []
