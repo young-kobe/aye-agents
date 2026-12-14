@@ -54,7 +54,7 @@ def hold_ceiling(window, config):
 
     At 1.5 times the compaction window, the worst case is close to the harness default (about 367k on a 1M model).
     The measure leaves out the newest tool output, so a quarter of the window stays free. A 200k window
-    compacts above this ceiling, so it gets no hold.
+    usually compacts above this ceiling, so it rarely gets a hold.
     """
     return min(config["context"]["compact_window_tokens"] * 3 // 2, window * 3 // 4)
 

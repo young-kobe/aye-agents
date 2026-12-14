@@ -20,7 +20,7 @@ from aye.grants import GRANTS_FILE
 from aye.policy import check_command
 
 SHELL_TOOLS = {"Bash", "run_command"}
-READ_TOOLS = {"Read", "Grep", "Glob"}
+WRITE_TOOLS = {"Write", "Edit", "MultiEdit"}
 
 
 def pre_tool(raw):
@@ -112,7 +112,7 @@ def pre_compact(raw):
     if hold:
         print(json.dumps({"decision": "block", "reason": (
             "Compaction is held until this session saves its checkpoint. Save it now to "
-            f"{checkpoint.path_for(project['name'])} with the aye-checkpoint skill, then continue the work.")}))
+            f"{checkpoint.path_for(project['name'])} with the aye-checkpoint skill and the Write tool, then continue the work.")}))
     elif not owner_text:
         print(SUMMARY_INSTRUCTIONS)
     return 0
@@ -174,16 +174,22 @@ def _reminder(state, limit, project):
     if not project:
         return head + "Finish the current step, write a short handoff note for the owner, then continue."
     return head + (f"Finish the current step, save a checkpoint to {checkpoint.path_for(project['name'])} "
-                   "with the aye-checkpoint skill, then continue. " + AFTER_COMPACTION)
+                   "with the aye-checkpoint skill and the Write tool, then continue. " + AFTER_COMPACTION)
 
 
 AFTER_COMPACTION = "The context compacts by itself. After a compaction, read the checkpoint if it is not in the context."
 
 
 def _note_save(event, project, state):
-    """Record a checkpoint write by this session, so a save by another session never counts for it."""
+    """Record a checkpoint write by this session, so a save by another session never counts for it.
+
+    Only a file write tool with the exact path counts. A shell command that names the path may only read it.
+    """
     path = checkpoint.path_for(project["name"])
-    if event.get("tool_name") in READ_TOOLS or not path.exists() or str(path) not in json.dumps(event.get("tool_input", {})):
+    target = (event.get("tool_input") or {}).get("file_path")
+    if event.get("tool_name") not in WRITE_TOOLS or not target or not path.exists():
+        return
+    if os.path.realpath(target) != os.path.realpath(path):
         return
     state["saved_mtime"] = path.stat().st_mtime
     context.save(state)

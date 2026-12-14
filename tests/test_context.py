@@ -253,6 +253,20 @@ class CompactionTests(unittest.TestCase):
         text = run_hook(hook.session_start, {"cwd": PROJECT_DIR, "source": "compact", "session_id": self.session})
         self.assertNotIn("Next: ship it", text["hookSpecificOutput"]["additionalContext"])
 
+    def test_a_shell_read_of_another_sessions_checkpoint_does_not_count_as_this_sessions_save(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.save_checkpoint(session=f"{self.session}-other")
+        run_hook(hook.post_tool, {**self.event(212000), "tool_name": "Bash",
+                                  "tool_input": {"command": f"cat {self.checkpoint}"}})
+        self.assertEqual("block", json.loads(self.compact(220000))["decision"])
+
+    def test_a_write_to_a_similar_path_does_not_count_as_a_save(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.save_checkpoint(session=f"{self.session}-other")
+        run_hook(hook.post_tool, {**self.event(212000), "tool_name": "Write",
+                                  "tool_input": {"file_path": f"{self.checkpoint}.bak"}})
+        self.assertEqual("block", json.loads(self.compact(220000))["decision"])
+
     def test_a_switch_to_a_larger_window_is_not_counted_as_a_compaction(self):
         run_hook(hook.prompt, self.event(150000, model="claude-haiku"))
         run_hook(hook.prompt, self.event(150000))
