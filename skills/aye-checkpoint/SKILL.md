@@ -42,7 +42,7 @@ Before you save: stop background work at a clean boundary, or record exactly how
 
 ## Resume
 
-In Claude Code, the context compacts by itself. The PreCompact hook holds an automatic compaction until this session saves its checkpoint. After the compaction, the session-start hook loads that checkpoint. After `/clear`, it loads a checkpoint that is less than a day old. When the checkpoint is already in the context, skip step 1.
+In Claude Code, the context compacts by itself. The PreCompact hook holds an automatic compaction until this session saves its checkpoint. Save it with a file write to the exact path from `aye checkpoint`, so the hook sees the save. After the compaction, the session-start hook loads that checkpoint. In Codex, read the checkpoint after a compaction if it is not in the context. After `/clear`, it loads a checkpoint that is less than a day old. When the checkpoint is already in the context, skip step 1.
 
 1. Read the checkpoint. Do not read old transcripts or archived memory.
 2. Check the real state: `aye status`, the PR heads, the CI runs. Trust real state over the file.

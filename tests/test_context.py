@@ -29,6 +29,12 @@ def transcript(*lines):
     return handle.name
 
 
+def note_write(event):
+    """Send the PostToolUse event that a Write of the checkpoint makes, as a real save does."""
+    path = str(checkpoint.path_for("proj"))
+    return run_hook(hook.post_tool, {**event, "tool_name": "Write", "tool_input": {"file_path": path}})
+
+
 def run_hook(handler, event):
     out = io.StringIO()
     with redirect_stdout(out):
@@ -88,6 +94,7 @@ class ContextHookTests(unittest.TestCase):
         path = checkpoint.path_for("proj")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("# checkpoint\n")
+        note_write(self.event(212000))
         self.assertIsNone(run_hook(hook.stop, self.event(215000)))
 
     def test_stop_never_blocks_while_a_stop_hook_is_already_active(self):
@@ -164,6 +171,7 @@ class ReviewRoundOneTests(unittest.TestCase):
     def test_compaction_loads_the_checkpoint_this_session_saved_after_crossing(self):
         run_hook(hook.prompt, self.event(210000))
         self.write_checkpoint(mtime=time.time() + 1)
+        note_write(self.event(212000))
         self.assertIn("Next: ship it", self.start("compact"))
 
 
@@ -176,21 +184,22 @@ class CompactionTests(unittest.TestCase):
         if self.checkpoint.exists():
             self.checkpoint.unlink()
 
-    def event(self, tokens, **extra):
-        return {"session_id": self.session, "cwd": PROJECT_DIR,
-                "transcript_path": transcript(claude_line(tokens)), **extra}
+    def event(self, tokens, session=None, model="claude-opus-5-5", **extra):
+        return {"session_id": session or self.session, "cwd": PROJECT_DIR,
+                "transcript_path": transcript(claude_line(tokens, model=model)), **extra}
 
-    def compact(self, tokens, trigger="auto"):
+    def compact(self, tokens, trigger="auto", session=None, model="claude-opus-5-5", **extra):
         out = io.StringIO()
         with redirect_stdout(out):
-            hook.pre_compact(json.dumps(self.event(tokens, trigger=trigger)))
+            hook.pre_compact(json.dumps(self.event(tokens, session, model, trigger=trigger, **extra)))
         return out.getvalue()
 
-    def save_checkpoint(self):
+    def save_checkpoint(self, session=None):
         self.checkpoint.parent.mkdir(parents=True, exist_ok=True)
         self.checkpoint.write_text("# proj checkpoint\nNext: ship it\n")
         later = time.time() + 1
         os.utime(self.checkpoint, (later, later))
+        note_write(self.event(212000, session))
 
     def test_automatic_compaction_is_held_until_this_session_saves_its_checkpoint(self):
         run_hook(hook.prompt, self.event(210000))
@@ -226,12 +235,42 @@ class CompactionTests(unittest.TestCase):
         self.save_checkpoint()
         self.compact(220000)
         run_hook(hook.post_tool, self.event(30000))
-        earlier = time.time() - 600
-        os.utime(self.checkpoint, (earlier, earlier))
+        self.assertEqual(1, context.load_state(self.session)["compactions"])
         self.assertIsNotNone(run_hook(hook.prompt, self.event(210000)), "the second crossing must remind again")
         self.assertEqual("block", json.loads(self.compact(220000))["decision"])
-        rows = [row for row in context.report() if row[3] is not None]
-        self.assertTrue(rows)
+
+    def test_a_save_by_another_session_does_not_end_this_sessions_hold(self):
+        other = f"{self.session}-other"
+        run_hook(hook.prompt, self.event(210000))
+        self.save_checkpoint(session=other)
+        self.assertEqual("block", json.loads(self.compact(220000))["decision"])
+
+    def test_a_checkpoint_that_another_session_overwrote_is_not_loaded_as_this_sessions_state(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.save_checkpoint()
+        self.save_checkpoint(session=f"{self.session}-other")
+        os.utime(self.checkpoint, (time.time() + 5, time.time() + 5))
+        text = run_hook(hook.session_start, {"cwd": PROJECT_DIR, "source": "compact", "session_id": self.session})
+        self.assertNotIn("Next: ship it", text["hookSpecificOutput"]["additionalContext"])
+
+    def test_a_switch_to_a_larger_window_is_not_counted_as_a_compaction(self):
+        run_hook(hook.prompt, self.event(150000, model="claude-haiku"))
+        run_hook(hook.prompt, self.event(150000))
+        self.assertNotIn("compactions", context.load_state(self.session))
+
+    def test_a_200k_window_is_never_held_because_its_hard_limit_is_too_close(self):
+        run_hook(hook.prompt, self.event(150000, model="claude-haiku"))
+        self.assertIn("aye checkpoint format", self.compact(170000, model="claude-haiku"))
+
+    def test_the_owners_own_compact_instructions_are_not_replaced(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.assertEqual("", self.compact(220000, trigger="manual", custom_instructions="keep the SQL"))
+
+    def test_the_report_still_counts_a_session_whose_cycle_was_reset_as_crossed(self):
+        run_hook(hook.prompt, self.event(210000))
+        run_hook(hook.post_tool, self.event(30000))
+        rows = [row for row in context.report() if row[3] == 30000 or row[4] == 210000]
+        self.assertTrue(rows and all(row[6] for row in rows))
 
     def test_a_broken_compaction_event_fails_open(self):
         out = io.StringIO()

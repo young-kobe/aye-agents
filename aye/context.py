@@ -53,8 +53,10 @@ def hold_ceiling(window, config):
     """Above this size the hooks stop holding a compaction, so a request never fails at the hard window limit.
 
     At 1.5 times the compaction window, the worst case is close to the harness default (about 367k on a 1M model).
+    The measure leaves out the newest tool output, so a quarter of the window stays free. A 200k window
+    compacts above this ceiling, so it gets no hold.
     """
-    return min(config["context"]["compact_window_tokens"] * 3 // 2, window * 9 // 10)
+    return min(config["context"]["compact_window_tokens"] * 3 // 2, window * 3 // 4)
 
 
 def record(session_id, transcript, harness, project_name, usage):
