@@ -113,7 +113,8 @@ def cmd_context(args):
 
 def cmd_hook(args):
     raw = sys.stdin.read()
-    handlers = {"pre-tool": hook.pre_tool, "session-start": hook.session_start, "prompt": hook.prompt, "stop": hook.stop}
+    handlers = {"pre-tool": hook.pre_tool, "session-start": hook.session_start, "prompt": hook.prompt, "stop": hook.stop,
+                "post-tool": hook.post_tool, "pre-compact": hook.pre_compact}
     return handlers[args.event](raw)
 
 
@@ -178,7 +179,7 @@ def _parser():
     p.set_defaults(handler=cmd_context)
 
     p = sub.add_parser("hook", help="agent harness hook entry point")
-    p.add_argument("event", choices=["pre-tool", "session-start", "prompt", "stop"])
+    p.add_argument("event", choices=["pre-tool", "session-start", "prompt", "stop", "post-tool", "pre-compact"])
     p.set_defaults(handler=cmd_hook)
 
     p = sub.add_parser("githook", help="git hook entry point")

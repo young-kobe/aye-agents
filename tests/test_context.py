@@ -165,3 +165,76 @@ class ReviewRoundOneTests(unittest.TestCase):
         run_hook(hook.prompt, self.event(210000))
         self.write_checkpoint(mtime=time.time() + 1)
         self.assertIn("Next: ship it", self.start("compact"))
+
+
+class CompactionTests(unittest.TestCase):
+    """The checkpoint must be saved before an automatic compaction, so no work state is lost and no /clear is needed."""
+
+    def setUp(self):
+        self.session = f"c{time.time_ns()}"
+        self.checkpoint = checkpoint.path_for("proj")
+        if self.checkpoint.exists():
+            self.checkpoint.unlink()
+
+    def event(self, tokens, **extra):
+        return {"session_id": self.session, "cwd": PROJECT_DIR,
+                "transcript_path": transcript(claude_line(tokens)), **extra}
+
+    def compact(self, tokens, trigger="auto"):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            hook.pre_compact(json.dumps(self.event(tokens, trigger=trigger)))
+        return out.getvalue()
+
+    def save_checkpoint(self):
+        self.checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        self.checkpoint.write_text("# proj checkpoint\nNext: ship it\n")
+        later = time.time() + 1
+        os.utime(self.checkpoint, (later, later))
+
+    def test_automatic_compaction_is_held_until_this_session_saves_its_checkpoint(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.assertEqual("block", json.loads(self.compact(220000))["decision"])
+        self.save_checkpoint()
+        self.assertIn("aye checkpoint format", self.compact(225000))
+
+    def test_a_held_compaction_reminds_the_agent_again_inside_the_turn(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.compact(220000)
+        reminder = run_hook(hook.post_tool, self.event(222000))
+        self.assertEqual("PostToolUse", reminder["hookSpecificOutput"]["hookEventName"])
+        self.assertIn("checkpoint", reminder["hookSpecificOutput"]["additionalContext"])
+
+    def test_no_repeat_reminder_after_the_checkpoint_is_saved(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.compact(220000)
+        self.save_checkpoint()
+        self.assertIsNone(run_hook(hook.post_tool, self.event(222000)))
+
+    def test_manual_compaction_is_never_held_because_the_owner_chose_it(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.assertIn("aye checkpoint format", self.compact(220000, trigger="manual"))
+
+    def test_the_hold_ends_at_the_ceiling_so_a_request_never_fails_at_the_hard_limit(self):
+        run_hook(hook.prompt, self.event(210000))
+        ceiling = context.hold_ceiling(1000000, load())
+        self.assertLess(ceiling, 1000000)
+        self.assertIn("aye checkpoint format", self.compact(ceiling))
+
+    def test_each_compaction_starts_a_new_cycle_so_the_next_crossing_needs_a_new_checkpoint(self):
+        run_hook(hook.prompt, self.event(210000))
+        self.save_checkpoint()
+        self.compact(220000)
+        run_hook(hook.post_tool, self.event(30000))
+        earlier = time.time() - 600
+        os.utime(self.checkpoint, (earlier, earlier))
+        self.assertIsNotNone(run_hook(hook.prompt, self.event(210000)), "the second crossing must remind again")
+        self.assertEqual("block", json.loads(self.compact(220000))["decision"])
+        rows = [row for row in context.report() if row[3] is not None]
+        self.assertTrue(rows)
+
+    def test_a_broken_compaction_event_fails_open(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(0, hook.pre_compact("{not json"))
+        self.assertEqual("", out.getvalue())

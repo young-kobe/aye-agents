@@ -52,18 +52,64 @@ def session_start(raw):
     return 0
 
 
+SUMMARY_INSTRUCTIONS = (
+    "Write the summary in the aye checkpoint format, with these sections: Goal, State, In flight, "
+    "Settled decisions, Owner questions, Next actions, Do not redo. Keep branch names, PR numbers, commit SHAs, "
+    "file paths, and run IDs exact. Leave out tool output that the next actions do not need.")
+
+
 def prompt(raw):
-    """UserPromptSubmit: remind the agent once when context passes the checkpoint threshold."""
+    """UserPromptSubmit: remind the agent when context passes the checkpoint threshold."""
+    return _remind(raw, "UserPromptSubmit")
+
+
+def post_tool(raw):
+    """PostToolUse: the same reminder, so it also reaches the agent inside a long turn."""
+    return _remind(raw, "PostToolUse")
+
+
+def _remind(raw, event_name):
+    """Remind once for each crossing. A held compaction arms the reminder again."""
     try:
         state, limit, project = _measure(json.loads(raw))
         if not state or not limit or state["reminded"]:
+            return 0
+        if project and _checkpoint_saved_since(project, state["crossed_at"]):
             return 0
         state["reminded"] = True
         context.save(state)
     except Exception:  # noqa: BLE001 - see pre_tool
         _log_error()
         return 0
-    _emit_context("UserPromptSubmit", _reminder(state, limit, project))
+    _emit_context(event_name, _reminder(state, limit, project))
+    return 0
+
+
+def pre_compact(raw):
+    """PreCompact: hold an automatic compaction until this session saved its checkpoint.
+
+    The hold ends at the ceiling, so a session that never saves still compacts before the hard limit.
+    A manual /compact is the owner's choice and is never held. A compaction that runs gets the
+    summary instructions, so its summary has the checkpoint sections.
+    """
+    try:
+        event = json.loads(raw)
+        state, limit, project = _measure(event)
+        hold = bool(event.get("trigger") == "auto" and state and limit and project
+                    and not _checkpoint_saved_since(project, state["crossed_at"])
+                    and state["tokens"] < context.hold_ceiling(state["window"], load()))
+        if hold:
+            state.update(reminded=False, holds=state.get("holds", 0) + 1)
+            context.save(state)
+    except Exception:  # noqa: BLE001 - see pre_tool
+        _log_error()
+        return 0
+    if hold:
+        print(json.dumps({"decision": "block", "reason": (
+            "Compaction is held until this session saves its checkpoint. "
+            "Save it now with the aye-checkpoint skill, then continue the work.")}))
+    else:
+        print(SUMMARY_INSTRUCTIONS)
     return 0
 
 
@@ -83,7 +129,8 @@ def stop(raw):
         return 0
     print(json.dumps({"decision": "block", "reason": (
         "Context passed the checkpoint threshold and no checkpoint was saved since then. "
-        "Save the checkpoint now with the aye-checkpoint skill, tell the owner to continue in a fresh session, then stop.")}))
+        "Save the checkpoint now with the aye-checkpoint skill. Then continue the work, or stop if the work is done. "
+        "The context compacts by itself, and the checkpoint loads after the compaction.")}))
     return 0
 
 
@@ -102,6 +149,11 @@ def _measure(event):
         return state, None, project
     limit = context.threshold(usage["window"], config)
     if usage["tokens"] < limit:
+        if state["crossed_at"]:
+            # The context shrank below the threshold, so a compaction ran. Start a new cycle.
+            state.update(crossed_at=None, reminded=False, stop_blocked=False,
+                         compactions=state.get("compactions", 0) + 1)
+            context.save(state)
         return state, None, project
     if not state["crossed_at"]:
         state["crossed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -111,10 +163,12 @@ def _measure(event):
 
 def _reminder(state, limit, project):
     percent = state["tokens"] * 100 // state["window"]
-    where = "with the aye-checkpoint skill" if project else "in a short handoff note for the owner"
-    return (f"Context is at {state['tokens'] // 1000}k tokens ({percent}% of {state['window'] // 1000}k). "
-            f"The checkpoint threshold is {limit // 1000}k. Finish the current step, save a checkpoint {where}, "
-            "and tell the owner to continue in a fresh session. After /clear the checkpoint loads by itself.")
+    head = (f"Context is at {state['tokens'] // 1000}k tokens ({percent}% of {state['window'] // 1000}k). "
+            f"The checkpoint threshold is {limit // 1000}k. ")
+    if not project:
+        return head + "Finish the current step, write a short handoff note for the owner, then continue."
+    return head + ("Finish the current step, save a checkpoint with the aye-checkpoint skill, then continue. "
+                   "The context compacts by itself after the checkpoint, and the checkpoint loads after the compaction.")
 
 
 def _checkpoint_saved_since(project, moment):

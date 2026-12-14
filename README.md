@@ -101,11 +101,19 @@ Projects can add guards: a regex on the command line and the grant that it needs
 
 ## Context automation
 
-The hooks measure context use from the harness transcript on each prompt and at each turn end.
+The owner does not need to type `/clear`. The context compacts by itself, and the checkpoint is saved before each compaction.
 
-- At the threshold (the lower of `checkpoint_at_tokens` and `checkpoint_at_percent` of the window), the agent gets one reminder to save a checkpoint.
+The hooks measure context use from the harness transcript on each prompt, after each tool call, and at each turn end.
+
+- At the threshold (the lower of `checkpoint_at_tokens` and `checkpoint_at_percent` of the window), the agent gets a reminder to save a checkpoint and continue.
 - If a turn ends past the threshold with no checkpoint saved since, the Stop hook blocks it once, so the agent saves one.
-- After `/clear`, the session-start hook loads a recent checkpoint into the new context. After a compaction, it loads the checkpoint only if this session saved it after it passed the threshold. This is verified in Claude Code. Codex may not report `/clear` or a compaction to its session-start hook, so this part is not verified there.
+- `aye install` sets the Claude Code `autoCompactWindow` to `compact_window_tokens` (default 250k). Claude Code compacts a little before that window fills. Keep the window above `checkpoint_at_tokens`, so the agent has room to save the checkpoint first.
+- The PreCompact hook holds an automatic compaction until this session saves its checkpoint, and the reminder fires again. The hold ends at 1.5 times the compaction window (or 90% of a small window), so a session that never saves still compacts before the hard limit. A manual `/compact` is never held.
+- Each compaction gets summary instructions, so the summary has the checkpoint sections.
+- After a compaction, the session-start hook loads the checkpoint that this session saved. After `/clear`, it loads a recent checkpoint. Each compaction starts a new cycle, so the next crossing needs a new checkpoint.
+- `aye context report` compares sessions: the tokens at the first call, the peak, and whether the threshold was passed.
+
+The compaction window, the hold, and the reminder after each tool call are for Claude Code only. Codex gets the reminder at prompts and the Stop block. Codex may not report `/clear` or a compaction to its session-start hook, so the automatic load is not verified there.
 - `aye context report` compares sessions: the tokens at the first call, the peak, and whether the threshold was passed.
 
 Codex transcripts record the exact window. For Claude Code, map model ids to window sizes in the overlay: `"context": {"windows": {"claude-opus-5-5": 1000000}}`.

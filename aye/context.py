@@ -49,6 +49,14 @@ def threshold(window, config):
     return min(settings["checkpoint_at_tokens"], window * settings["checkpoint_at_percent"] // 100)
 
 
+def hold_ceiling(window, config):
+    """Above this size the hooks stop holding a compaction, so a request never fails at the hard window limit.
+
+    At 1.5 times the compaction window, the worst case is close to the harness default (about 367k on a 1M model).
+    """
+    return min(config["context"]["compact_window_tokens"] * 3 // 2, window * 9 // 10)
+
+
 def record(session_id, transcript, harness, project_name, usage):
     """Update the session's state file and return it."""
     state = load_state(session_id) or {
@@ -96,7 +104,8 @@ def report():
     for state in _all_states():
         first = first_call_tokens(state["transcript"]) if os.path.exists(state["transcript"]) else None
         rows.append((state["started"][:16], state["harness"], state["project"] or "-", first,
-                     state.get("peak", 0), state.get("window"), bool(state.get("crossed_at"))))
+                     state.get("peak", 0), state.get("window"),
+                     bool(state.get("crossed_at") or state.get("compactions"))))
     return sorted(rows)
 
 
