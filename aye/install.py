@@ -50,7 +50,7 @@ class Installer:
                 self.link(harness["skills"] / skill.name, skill)
             for agent in (REPO / "agents").glob("*.md"):
                 self.write_agent(name, harness, agent, config)
-            self.merge_hooks(name, harness)
+            self.merge_hooks(name, harness, config)
         for project in config["projects"]:
             self.git_hooks(Path(os.path.expanduser(project["path"])))
         return self.log
@@ -88,7 +88,7 @@ class Installer:
             target = harness["agents"] / source.name
             self.write_generated(target, markdown_agent(meta, body, model), comment=None)
 
-    def merge_hooks(self, name, harness):
+    def merge_hooks(self, name, harness, config):
         path = harness["hooks"]
         data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         command = lambda event: {"type": "command", "command": f"{BIN} hook {event}", "timeout": 10}
@@ -102,6 +102,11 @@ class Installer:
             hooks.setdefault("UserPromptSubmit", []).append({"hooks": [command("prompt")]})
             hooks.setdefault("Stop", []).append({"hooks": [command("stop")]})
             wanted = {**data, "hooks": hooks}
+            if name == "claude":
+                # Claude Code only: these events and this setting are not verified in Codex.
+                hooks.setdefault("PostToolUse", []).append({"hooks": [command("post-tool")]})
+                hooks.setdefault("PreCompact", []).append({"hooks": [command("pre-compact")]})
+                wanted["autoCompactWindow"] = config["context"]["compact_window_tokens"]
         if wanted == data:
             return
         if path.exists():

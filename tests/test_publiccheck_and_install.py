@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 
@@ -33,6 +34,33 @@ class AgentRenderTests(unittest.TestCase):
     def test_read_only_agents_get_read_only_tools_in_claude(self):
         meta = {"name": "r", "description": "d", "read_only": "true"}
         self.assertIn("tools: Read, Grep, Glob, Bash", install.markdown_agent(meta, "x\n", "opus"))
+
+
+class HookInstallTests(unittest.TestCase):
+    def merge(self, name, existing):
+        path = Path(install.STATE_DIR) / f"{name}-settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(existing))
+        config = {"context": {"compact_window_tokens": 250000}}
+        install.Installer(dry_run=False).merge_hooks(name, {"hooks": path, "matcher": "Bash"}, config)
+        return json.loads(path.read_text())
+
+    def test_claude_compacts_by_itself_at_the_aye_window_and_runs_the_compaction_hooks(self):
+        data = self.merge("claude", {"theme": "dark"})
+        self.assertEqual(250000, data["autoCompactWindow"])
+        self.assertEqual("dark", data["theme"], "the installer keeps the owner's other settings")
+        for event in ("PreCompact", "PostToolUse", "Stop", "SessionStart"):
+            self.assertIn(event, data["hooks"])
+
+    def test_codex_gets_no_unverified_compaction_hooks_or_setting(self):
+        data = self.merge("codex", {})
+        self.assertNotIn("autoCompactWindow", data)
+        self.assertNotIn("PreCompact", data["hooks"])
+
+    def test_a_second_install_does_not_add_duplicate_hooks(self):
+        first = self.merge("claude", {})
+        again = self.merge("claude", first)
+        self.assertEqual(1, len(again["hooks"]["PreCompact"]))
 
 
 class RulesTests(unittest.TestCase):

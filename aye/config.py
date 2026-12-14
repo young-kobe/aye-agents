@@ -20,6 +20,7 @@ DEFAULTS = {
     "slots": {"local_builders": 1, "local_readers": 2, "cloud": 6},
     "review": {"max_rounds": 3},
     "context": {"checkpoint_at_tokens": 200000, "checkpoint_at_percent": 50, "resume_max_age_hours": 24,
+                "compact_window_tokens": 250000,
                 "default_window": 200000, "windows": {}},
     "default_branch": "main",
     "worktree_dir": ".worktrees",

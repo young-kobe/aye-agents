@@ -9,7 +9,7 @@ The checkpoint file is outside the repo and outside every harness. Any harness c
 
 ## Save
 
-Overwrite the file. Keep only the current state, in under 150 lines. Git, PRs, and project docs hold the history.
+Overwrite the file with the Write tool, at the exact path from `aye checkpoint`. In Claude Code, the hooks count only that write as this session's save. Keep only the current state, in under 150 lines. Git, PRs, and project docs hold the history.
 
 ```
 # <project> checkpoint, <UTC time>, written by <harness>
@@ -38,11 +38,11 @@ Overwrite the file. Keep only the current state, in under 150 lines. Git, PRs, a
 - <checks that passed and stay valid while the named inputs do not change>
 ```
 
-Before you save: stop background work at a clean boundary, or record exactly how to resume it. Then tell the owner the file is ready.
+Before you save: stop background work at a clean boundary, or record exactly how to resume it. After a save that the context hook asked for, continue the work. Do not ask the owner to clear. Otherwise, tell the owner the file is ready.
 
 ## Resume
 
-In Claude Code, after `/clear`, the session-start hook loads a checkpoint that is less than a day old. After a compaction, it loads the checkpoint only if this session saved it. When the checkpoint is already in the context, skip step 1.
+In Claude Code, the context compacts by itself. The PreCompact hook holds an automatic compaction until this session saves its checkpoint. After the compaction, the session-start hook loads that checkpoint. In Codex, read the checkpoint after a compaction if it is not in the context. After `/clear`, it loads a checkpoint that is less than a day old. When the checkpoint is already in the context, skip step 1.
 
 1. Read the checkpoint. Do not read old transcripts or archived memory.
 2. Check the real state: `aye status`, the PR heads, the CI runs. Trust real state over the file.
